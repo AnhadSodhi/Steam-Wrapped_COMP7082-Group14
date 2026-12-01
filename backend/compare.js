@@ -69,12 +69,14 @@ function summarizePlayer(profile, owned) {
 
 async function getComparison(idA, idB) {
   // Fetch both players' profiles and owned games in parallel
-  const [profileA, profileB, gamesA, gamesB] = await Promise.all([
-    steam.getPlayerSummary(idA),
-    steam.getPlayerSummary(idB),
-    steam.getOwnedGames(idA),
-    steam.getOwnedGames(idB),
-  ]);
+  // Tag errors with which player failed so the UI can say "your friend's library is hidden"
+  const load = (id, player) =>
+    steam.getLibrary(id).catch((err) => {
+      if (err instanceof steam.SteamError) err.extra = { ...err.extra, player };
+      throw err;
+    });
+  const [{ profile: profileA, owned: gamesA }, { profile: profileB, owned: gamesB }] =
+    await Promise.all([load(idA, 'a'), load(idB, 'b')]);
 
   // Convert Player's B games into a map
   const mapB = new Map(gamesB.map((g) => [g.appid, g]));
