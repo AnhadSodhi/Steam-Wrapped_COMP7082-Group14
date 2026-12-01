@@ -21,6 +21,9 @@ jobs:
           python-version: "3.12"
       - run: npm ci
         working-directory: backend
+      - name: Run backend unit and integration tests
+        run: npm test
+        working-directory: backend
       - run: npm ci
         working-directory: frontend
       - name: Build frontend
