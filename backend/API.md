@@ -216,6 +216,19 @@ GET /api/achievements/76561197960287930/620
 
 ---
 
+## Empty libraries
+
+An empty library is **not** an error. `/api/profile` and `/api/achievements` return `200` with:
+
+| Field | Values |
+|-------|--------|
+| `isEmpty` | `true` when there's nothing to show |
+| `emptyReason` | `null`, `"NO_GAMES"` (owns nothing), `"NO_PLAYTIME"` (owns games, never played), `"NO_MATCHES"` (profile only: nothing played in the `from`/`to` range), `"NO_ACHIEVEMENTS"` (achievements only: none of the played games have achievements) |
+
+Totals are `0` and lists are empty, never `NaN` or missing.
+
+---
+
 ## Errors
 
 Every error returns JSON with a human-readable message and a stable `code` to switch on:
@@ -226,8 +239,8 @@ Every error returns JSON with a human-readable message and a stable `code` to sw
 
 | Status | `code` | When | Suggested UI |
 |--------|--------|------|--------------|
-| 400 | `BAD_INPUT` | Empty search, `:steamid` isn't 17 digits, or `:appid` isn't a number | "Enter a Steam name or profile link" |
-| 403 | `PRIVATE` | Player's game details are private (applies to achievements too) | "This player's games are private" + how to change Steam privacy |
+| 400 | `BAD_INPUT` | Empty/repeated search, `:steamid` isn't 17 digits, `:appid` isn't a positive number, `top` isn't a positive whole number, `from`/`to` aren't real `YYYY-MM-DD` dates, or `from` is after `to` | "Enter a Steam name or profile link" |
+| 403 | `PRIVATE` | Profile is private (`reason: "profile"`) or only the game library is hidden (`reason: "library"`). Applies to profile, achievements and compare. On `/api/compare` the body also has `player: "a"` or `"b"`. | "This profile is private" / "This player's game library is hidden" + how to change Steam privacy |
 | 404 | `NOT_FOUND` | No profile matches the search | "No Steam profile found" |
 | 429 | `RATE_LIMITED` | Steam is throttling us | "Try again in a minute" |
 | 502 | `STEAM_ERROR` | Steam API is down or errored | "Steam isn't responding, try again" |
