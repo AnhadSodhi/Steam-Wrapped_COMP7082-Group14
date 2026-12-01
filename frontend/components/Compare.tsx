@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { FaArrowLeft, FaSteam } from "react-icons/fa";
+import { FaArrowLeft, FaSteam, FaExclamationCircle } from "react-icons/fa";
 
 type Player = {
   profile: {
@@ -111,7 +111,18 @@ export default function Compare({ steamid }: { steamid: string }) {
           </button>
         </form>
 
-        {error && <p className="mt-4 text-rose-400">{error}</p>}
+        {error && (
+          <div
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-left text-sm text-red-400"
+          >
+            <FaExclamationCircle
+              aria-hidden="true"
+              className="mt-0.5 shrink-0"
+            />
+            <span className="min-w-0 break-words">{error}</span>
+          </div>
+        )}
         {data && <ResultsView data={data} />}
       </div>
     </main>
