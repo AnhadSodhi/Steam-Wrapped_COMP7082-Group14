@@ -1,7 +1,9 @@
+import os
+
 import pytest
 import requests
 
-BASE_URL = "https://steamwrapped.fun"
+BASE_URL = os.getenv("BASE_URL", "http://127.0.0.1:3000")
 STEAM_USERNAME = "facade"
 FRIEND_USERNAME = "johndoe"
 
