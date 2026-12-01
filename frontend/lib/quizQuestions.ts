@@ -28,7 +28,7 @@ export type SteamStats = {
     hoursPlayed?: number;
     hoursLast2Weeks?: number;
   };
-  achievements?: AchievementStats | null; // NEW, optional
+  achievements?: AchievementStats | null;
 };
 
 export type Question = {
@@ -41,347 +41,227 @@ export type Question = {
   reveal: string;
 };
 
-type Data = {
-  played: Game[];
-  recent: Game[];
-  dated: Game[];
-  top: Game;
-  gamesOwned: number;
-  gamesPlayed: number;
-  neverPlayed: number;
-  hoursPlayed: number;
-  hoursLast2Weeks: number;
-  achievements: AchievementStats | null;
-};
+// Formats game minutes into hour
+const formatHours = (g: Game) => `${(g.minutesTotal / 60).toFixed(1)} hours`;
 
-type Basic = Pick<Question, "id" | "category" | "title">;
-type NumberItem = Basic & {
-  question: string | ((data: Data) => string);
-  answer: (data: Data) => number;
-  unit: "hours" | "games" | "achievements";
-};
-type GameItem = Basic & {
-  question: string;
-  source: "played" | "recent" | "dated";
-  metric: (game: Game) => number;
-  reveal: (game: Game, others: Game[]) => string;
-  lowest?: boolean;
-  choices?: 2 | 4;
-};
-
-const hours = (game: Game) => `${(game.minutesTotal / 60).toFixed(1)} hours`;
-const date = (game: Game) => Date.parse(game.lastPlayed ?? "");
-
-const numberQuestions: NumberItem[] = [
-  {
-    id: "hour-guess",
-    category: "NUMBER CHALLENGE",
-    title: "The Hour Guess",
-    question: (d) =>
-      `How many lifetime hours have you spent playing ${d.top.name}?`,
-    answer: (d) => Math.round(d.top.minutesTotal / 60),
-    unit: "hours",
-  },
-  {
-    id: "backlog",
-    category: "BACKLOG GRAVEYARD",
-    title: "The Backlog Graveyard",
-    question: "How many games in your library have you never played?",
-    answer: (d) => d.neverPlayed,
-    unit: "games",
-  },
-  {
-    id: "total-playtime",
-    category: "LIFETIME STATS",
-    title: "The Big Total",
-    question: "How many total hours have you played across your Steam library?",
-    answer: (d) => d.hoursPlayed,
-    unit: "hours",
-  },
-  {
-    id: "games-owned",
-    category: "LIBRARY CHECK",
-    title: "The Collector",
-    question: "How many games do you own on Steam?",
-    answer: (d) => d.gamesOwned,
-    unit: "games",
-  },
-  {
-    id: "games-played",
-    category: "LIBRARY CHECK",
-    title: "The Explorer",
-    question: "How many games in your library have you actually played?",
-    answer: (d) => d.gamesPlayed,
-    unit: "games",
-  },
-  {
-    id: "recent-hours",
-    category: "YOUR CURRENT ERA",
-    title: "Two-Week Grind",
-    question: "How many total hours have you played in the last two weeks?",
-    answer: (d) => d.hoursLast2Weeks,
-    unit: "hours",
-  },
-];
-
-const gameQuestions: GameItem[] = [
-  {
-    id: "time-thief",
-    category: "THE BIG REVEAL",
-    title: "The Time Thief",
-    question: "Which game has stolen the most hours of your life?",
-    source: "played",
-    metric: (g) => g.minutesTotal,
-    reveal: (g) => `${g.name}: ${hours(g)} of lifetime playtime`,
-  },
-  {
-    id: "recent",
-    category: "YOUR CURRENT ERA",
-    title: "Current Obsession",
-    question: "Which game dominated your last two weeks?",
-    source: "recent",
-    metric: (g) => g.minutes2Weeks,
-    reveal: (g) =>
-      `${g.name}: ${(g.minutes2Weeks / 60).toFixed(1)} hours in the last two weeks`,
-  },
-  {
-    id: "last-played",
-    category: "MEMORY CHECK",
-    title: "Last Seen Online",
-    question: "Which game did you play most recently?",
-    source: "dated",
-    metric: date,
-    reveal: (g) =>
-      `${g.name}: last played ${new Date(g.lastPlayed!).toLocaleDateString()}`,
-  },
-  {
-    id: "versus",
-    category: "HEAD TO HEAD",
-    title: "The Ultimate Showdown",
-    question: "Which of these two games have you played more?",
-    source: "played",
-    metric: (g) => g.minutesTotal,
-    choices: 2,
-    reveal: (g, [other]) =>
-      `${g.name}: ${hours(g)} vs. ${other.name}: ${hours(other)}`,
-  },
-  {
-    id: "forgotten",
-    category: "THE HIDDEN GEM",
-    title: "The Forgotten Favorite",
-    question: "Which of these games has the fewest lifetime hours?",
-    source: "played",
-    metric: (g) => g.minutesTotal,
-    lowest: true,
-    reveal: (g) => `${g.name}: ${hours(g)} of lifetime playtime`,
-  },
-  {
-    id: "oldest-last-played",
-    category: "MEMORY CHECK",
-    title: "Long Time No See",
-    question: "Which of these games has gone the longest without being played?",
-    source: "dated",
-    metric: date,
-    lowest: true,
-    reveal: (g) =>
-      `${g.name} — last played ${new Date(g.lastPlayed!).toLocaleDateString()}`,
-  },
-];
-
-function shuffle<T>(items: T[]): T[] {
-  const result = [...items];
-  for (let i = result.length - 1; i > 0; i--) {
+// Randomize quiz questions and choices
+const shuffle = <T>(items: T[]): T[] => {
+  const res = [...items];
+  for (let i = res.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [result[i], result[j]] = [result[j], result[i]];
+    [res[i], res[j]] = [res[j], res[i]];
   }
-  return result;
-}
+  return res;
+};
 
-function makeNumber(item: NumberItem, data: Data): Question {
-  const answer = item.answer(data);
-  const gap = Math.max(3, Math.round(answer * 0.25));
-  const choices = new Set([
-    answer,
-    Math.max(0, answer - gap),
-    answer + gap,
-    answer + gap * 2,
-  ]);
-  for (let n = answer + 1; choices.size < 4; n++) choices.add(n);
+// Selects a mix of fresh questions
+const pick = (pool: Question[], count: number, prevIds: string[]) => {
+  const fresh = shuffle(pool.filter((q) => !prevIds.includes(q.id)));
+  const old = shuffle(pool.filter((q) => prevIds.includes(q.id)));
+  return [...fresh, ...old].slice(0, count);
+};
 
-  return {
-    id: item.id,
-    category: item.category,
-    title: item.title,
-    question:
-      typeof item.question === "function" ? item.question(data) : item.question,
-    options: shuffle([...choices]).map((n) => ({
-      id: String(n),
-      label: `${n.toLocaleString()} ${item.unit}`,
-    })),
-    correctAnswer: String(answer),
-    reveal: `The actual number is ${answer.toLocaleString()} ${item.unit}!`,
+export function generateQuestions(
+  stats: SteamStats,
+  prevIds: string[] = [],
+): Question[] {
+  // Filter out unplayed games and sort by lifetime playtime descending
+  const played = (stats.allPlayed || [])
+    .filter((g) => g.minutesTotal > 0)
+    .sort((a, b) => b.minutesTotal - a.minutesTotal);
+
+  // Require at least 4 played games to generate quiz questions
+  if (played.length < 4) return [];
+
+  const recent = played.filter((g) => g.minutes2Weeks > 0);
+  const top = played[0];
+  const neverPlayed = stats.totals?.neverPlayed ?? 0;
+
+  const data = {
+    played,
+    recent,
+    top,
+    neverPlayed,
+    gamesOwned: stats.totals?.gamesOwned ?? played.length + neverPlayed,
+    gamesPlayed: stats.totals?.gamesPlayed ?? played.length,
+    hoursPlayed:
+      stats.totals?.hoursPlayed ??
+      Math.round(played.reduce((s, g) => s + g.minutesTotal, 0) / 60),
+    hoursLast2Weeks:
+      stats.totals?.hoursLast2Weeks ??
+      Math.round(recent.reduce((s, g) => s + g.minutes2Weeks, 0) / 60),
   };
-}
 
-function makeGame(item: GameItem, data: Data): Question | null {
-  const candidates = [...data[item.source]].sort((a, b) =>
-    item.lowest
-      ? item.metric(a) - item.metric(b)
-      : item.metric(b) - item.metric(a),
-  );
-  const winner = candidates[0];
-  if (!winner) return null;
+  // Number-based questions
+  const numberItems = [
+    {
+      id: "hour-guess",
+      cat: "NUMBER CHALLENGE",
+      title: "The Hour Guess",
+      q: `How many lifetime hours have you spent playing ${top.name}?`,
+      ans: Math.round(top.minutesTotal / 60),
+      unit: "hours",
+    },
+    {
+      id: "backlog",
+      cat: "BACKLOG GRAVEYARD",
+      title: "The Backlog Graveyard",
+      q: "How many games in your library have you never played?",
+      ans: neverPlayed,
+      unit: "games",
+    },
+    {
+      id: "total-playtime",
+      cat: "LIFETIME STATS",
+      title: "The Big Total",
+      q: "How many total hours have you played across your Steam library?",
+      ans: data.hoursPlayed,
+      unit: "hours",
+    },
+    {
+      id: "games-owned",
+      cat: "LIBRARY CHECK",
+      title: "The Collector",
+      q: "How many games do you own on Steam?",
+      ans: data.gamesOwned,
+      unit: "games",
+    },
+    {
+      id: "recent-hours",
+      cat: "YOUR CURRENT ERA",
+      title: "Two-Week Grind",
+      q: "How many total hours have you played in the last two weeks?",
+      ans: data.hoursLast2Weeks,
+      unit: "hours",
+    },
+  ];
 
-  const others = candidates
-    .slice(1)
-    .filter((g) => item.metric(g) !== item.metric(winner))
-    .slice(0, (item.choices ?? 4) - 1);
-  if (others.length !== (item.choices ?? 4) - 1) return null;
+  const numbers: Question[] = numberItems.map((item) => {
+    // Generate multiple-choice offsets around the correct answer
+    const gap = Math.max(3, Math.round(item.ans * 0.25));
+    const choices = new Set([
+      item.ans,
+      Math.max(0, item.ans - gap),
+      item.ans + gap,
+      item.ans + gap * 2,
+    ]);
+    for (let n = item.ans + 1; choices.size < 4; n++) choices.add(n);
 
-  return {
-    id: item.id,
-    category: item.category,
-    title: item.title,
-    question: item.question,
-    options: shuffle([winner, ...others]).map((g) => ({
-      id: String(g.appid),
-      label: g.name,
-      image: g.header,
-    })),
-    correctAnswer: String(winner.appid),
-    reveal: item.reveal(winner, others),
-  };
-}
+    return {
+      id: item.id,
+      category: item.cat,
+      title: item.title,
+      question: item.q,
+      options: shuffle([...choices]).map((n) => ({
+        id: String(n),
+        label: `${n.toLocaleString()} ${item.unit}`,
+      })),
+      correctAnswer: String(item.ans),
+      reveal: `The actual number is ${item.ans.toLocaleString()} ${item.unit}!`,
+    };
+  });
 
-const achievementNumbers: NumberItem[] = [
-  {
-    id: "ach-total",
-    category: "TROPHY SHELF",
-    title: "The Trophy Shelf",
-    question: (d) =>
-      `How many achievements have you unlocked across your ${d.achievements!.gamesChecked} most-played games?`,
-    answer: (d) => d.achievements!.totals.unlocked,
-    unit: "achievements",
-  },
-  {
-    id: "ach-perfect",
-    category: "COMPLETIONIST",
-    title: "Perfectionist",
-    question: "How many of your games have you completed to 100%?",
-    answer: (d) => d.achievements!.totals.perfectGames,
-    unit: "games",
-  },
-];
+  // Game-specific trivia questions
+  const gameItems = [
+    {
+      id: "time-thief",
+      cat: "THE BIG REVEAL",
+      title: "The Time Thief",
+      q: "Which game has stolen the most hours of your life?",
+      src: played,
+      metric: (g: Game) => g.minutesTotal,
+      reveal: (g: Game) => `${g.name}: ${formatHours(g)} of lifetime playtime`,
+    },
+    {
+      id: "recent",
+      cat: "YOUR CURRENT ERA",
+      title: "Current Obsession",
+      q: "Which game dominated your last two weeks?",
+      src: recent.length ? recent : played,
+      metric: (g: Game) => g.minutes2Weeks || g.minutesTotal,
+      reveal: (g: Game) =>
+        `${g.name}: ${(g.minutes2Weeks / 60).toFixed(1)} hours recently`,
+    },
+    {
+      id: "versus",
+      cat: "HEAD TO HEAD",
+      title: "The Ultimate Showdown",
+      q: "Which of these two games have you played more?",
+      src: played,
+      metric: (g: Game) => g.minutesTotal,
+      choices: 2,
+      reveal: (g: Game, others: Game[]) =>
+        `${g.name}: ${formatHours(g)} vs. ${others[0].name}: ${formatHours(others[0])}`,
+    },
+    {
+      id: "forgotten",
+      cat: "THE HIDDEN GEM",
+      title: "The Forgotten Favorite",
+      q: "Which of these games has the fewest lifetime hours?",
+      src: played,
+      metric: (g: Game) => g.minutesTotal,
+      lowest: true,
+      reveal: (g: Game) => `${g.name}: ${formatHours(g)} of lifetime playtime`,
+    },
+  ];
 
-function makeAchievementGames(a: AchievementStats): Question[] {
-  const result: Question[] = [];
+  const games: Question[] = gameItems
+    .map((item) => {
+      const sorted = [...item.src].sort((a, b) =>
+        item.lowest
+          ? item.metric(a) - item.metric(b)
+          : item.metric(b) - item.metric(a),
+      );
+      const winner = sorted[0];
+      const others = sorted
+        .slice(1)
+        .filter((g) => item.metric(g) !== item.metric(winner))
+        .slice(0, (item.choices ?? 4) - 1);
 
-  // Game with the most unlocked achievements
-  const sorted = [...a.games].sort((x, y) => y.unlocked - x.unlocked);
-  const winner = sorted[0];
-  if (winner) {
-    const others = sorted
-      .slice(1)
-      .filter((g) => g.unlocked !== winner.unlocked)
-      .slice(0, 3);
-    if (others.length === 3) {
-      result.push({
-        id: "ach-most-unlocked",
-        category: "ACHIEVEMENT HUNTER",
-        title: "The Achievement Magnet",
-        question: "Which game has the most achievements unlocked?",
+      return {
+        id: item.id,
+        category: item.cat,
+        title: item.title,
+        question: item.q,
         options: shuffle([winner, ...others]).map((g) => ({
           id: String(g.appid),
           label: g.name,
           image: g.header,
         })),
         correctAnswer: String(winner.appid),
-        reveal: `${winner.name}: ${winner.unlocked} achievements unlocked`,
-      });
-    }
-  }
+        reveal: item.reveal(winner, others),
+      };
+    })
+    .filter(Boolean);
 
-  // Rarest achievement you own
-  const rare = a.rarestUnlocked.filter((u) => u.globalPercent !== null);
-  if (rare.length >= 4 && rare[0].globalPercent! < rare[1].globalPercent!) {
-    const pool = rare.slice(0, 4);
-    const key = (u: (typeof pool)[number]) => `${u.game.appid}:${u.apiName}`;
-    result.push({
-      id: "ach-rarest",
-      category: "RARE FIND",
-      title: "The Rarest Trophy",
-      question:
-        "Which of these achievements is the rarest one you've unlocked?",
-      options: shuffle(pool).map((u) => ({
-        id: key(u),
-        label: `${u.name} (${u.game.name})`,
+  // Achievement milestone questions
+  const ach = stats.achievements;
+  const achQuestions: Question[] = [];
+  if (ach && ach.games.length) {
+    achQuestions.push({
+      id: "ach-total",
+      category: "TROPHY SHELF",
+      title: "The Trophy Shelf",
+      question: `How many achievements have you unlocked across your ${ach.gamesChecked} most-played games?`,
+      options: shuffle([
+        ach.totals.unlocked,
+        ach.totals.unlocked + 50,
+        Math.max(0, ach.totals.unlocked - 40),
+        ach.totals.unlocked + 120,
+      ]).map((n) => ({
+        id: String(n),
+        label: `${n.toLocaleString()} achievements`,
       })),
-      correctAnswer: key(pool[0]),
-      reveal: `${pool[0].name} — only ${pool[0].globalPercent}% of players have it`,
+      correctAnswer: String(ach.totals.unlocked),
+      reveal: `You have unlocked ${ach.totals.unlocked.toLocaleString()} achievements!`,
     });
   }
 
-  return result;
-}
-
-function pick(pool: Question[], count: number, previousIds: string[]) {
-  const fresh = shuffle(pool.filter((q) => !previousIds.includes(q.id)));
-  const old = shuffle(pool.filter((q) => previousIds.includes(q.id)));
-  return [...fresh, ...old].slice(0, count);
-}
-
-export function generateQuestions(
-  stats: SteamStats,
-  previousIds: string[] = [],
-): Question[] {
-  const played = (stats.allPlayed ?? [])
-    .filter((g) => g.minutesTotal > 0)
-    .sort((a, b) => b.minutesTotal - a.minutesTotal);
-  if (played.length < 4) return [];
-
-  const recent = played.filter((g) => g.minutes2Weeks > 0);
-  const neverPlayed = stats.totals?.neverPlayed ?? 0;
-  const data: Data = {
-    played,
-    recent,
-    top: played[0],
-    dated: played.filter((g) => Number.isFinite(date(g))),
-    neverPlayed,
-    gamesOwned: stats.totals?.gamesOwned ?? played.length + neverPlayed,
-    gamesPlayed: stats.totals?.gamesPlayed ?? played.length,
-    hoursPlayed:
-      stats.totals?.hoursPlayed ??
-      Math.round(played.reduce((n, g) => n + g.minutesTotal, 0) / 60),
-    hoursLast2Weeks:
-      stats.totals?.hoursLast2Weeks ??
-      Math.round(recent.reduce((n, g) => n + g.minutes2Weeks, 0) / 60),
-    achievements: stats.achievements ?? null,
-  };
-
-  const numbers = numberQuestions.map((q) => makeNumber(q, data));
-  const games = gameQuestions
-    .map((q) => makeGame(q, data))
-    .filter((q): q is Question => q !== null);
+  // Combine and pick a randomized selection of questions
   const selected = [
-    ...pick(numbers, 2, previousIds),
-    ...pick(games, 2, previousIds),
+    ...pick(numbers, 2, prevIds),
+    ...pick(games, 2, prevIds),
+    ...pick(achQuestions, 1, prevIds),
   ];
-  if (selected.length < 4) {
-    const extra = [...numbers, ...games].filter(
-      (q) => !selected.some((s) => s.id === q.id),
-    );
-    selected.push(...pick(extra, 5 - selected.length, previousIds));
-  }
-
-  const ach = stats.achievements;
-  if (ach && ach.games.length) {
-    const achPool = [
-      ...achievementNumbers
-        .filter((q) => q.id !== "ach-perfect" || ach.totals.perfectGames > 0)
-        .map((q) => makeNumber(q, data)),
-      ...makeAchievementGames(ach),
-    ];
-    selected.push(...pick(achPool, 1, previousIds));
-  }
   return shuffle(selected);
 }
