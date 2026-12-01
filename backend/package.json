@@ -6,9 +6,12 @@
   "main": "server.js",
   "scripts": {
     "dev": "node --watch --env-file=.env server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "test": "node --test test/api.test.js test/integration.test.js"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "dependencies": {
     "express": "^4.21.0"
   }

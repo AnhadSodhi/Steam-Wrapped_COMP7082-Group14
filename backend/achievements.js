@@ -6,7 +6,7 @@
 //   GetGlobalAchievementPercentagesForApp → % of all players who have each one (rarity)
 // The schema and global percentages are the same for everyone, so they're cached for a day.
 
-const { SteamError, call, cached, getOwnedGames } = require('./steam');
+const { SteamError, call, cached, getLibrary, toIso } = require('./steam');
 
 const PLAYER_TTL = 10 * 60e3;
 const GAME_TTL = 24 * 3600e3;
@@ -37,7 +37,14 @@ async function fetchPlayerAchievements(steamid, appid) {
   const message = stats?.error || '';
   if (/no stats/i.test(message)) return null; // game has no achievements
   if (/not public/i.test(message)) {
-    throw new SteamError('This profile’s game details are private', 403, 'PRIVATE');
+    throw new SteamError('This profile’s game library is hidden', 403, 'PRIVATE', {
+      reason: 'library',
+    });
+  }
+  // Steam answers 400 "Requested app has no stats" for games, but an unknown
+  // / invalid appid comes back as a generic 400 with no useful message.
+  if (res.status === 400) {
+    throw new SteamError(`No achievement data for app ${appid}`, 404, 'NOT_FOUND');
   }
   throw new SteamError(`Steam API ${res.status} on GetPlayerAchievements`, 502);
 }
@@ -48,8 +55,9 @@ function getSchema(appid) {
   return cached(`schema:${appid}`, GAME_TTL, async () => {
     try {
       const data = await call('/ISteamUserStats/GetSchemaForGame/v2/', { appid, l: 'english' });
-      const list = data.game?.availableGameStats?.achievements ?? [];
-      return Object.fromEntries(list.map((a) => [a.name, a]));
+      const list = data.game?.availableGameStats?.achievements;
+      if (!Array.isArray(list)) return {};
+      return Object.fromEntries(list.filter((a) => a?.name).map((a) => [a.name, a]));
     } catch (err) {
       if (err.code === 'RATE_LIMITED') throw err;
       console.warn(`[achievements] No schema for app ${appid}: ${err.message}`);
@@ -65,8 +73,13 @@ function getGlobalPercentages(appid) {
       const data = await call('/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/', {
         gameid: appid,
       });
-      const list = data.achievementpercentages?.achievements ?? [];
-      return Object.fromEntries(list.map((a) => [a.name, +Number(a.percent).toFixed(1)]));
+      const list = data.achievementpercentages?.achievements;
+      if (!Array.isArray(list)) return {};
+      return Object.fromEntries(
+        list
+          .filter((a) => a?.name && Number.isFinite(Number(a.percent)))
+          .map((a) => [a.name, +Number(a.percent).toFixed(1)])
+      );
     } catch (err) {
       if (err.code === 'RATE_LIMITED') throw err;
       console.warn(`[achievements] No global percentages for app ${appid}: ${err.message}`);
@@ -83,17 +96,20 @@ async function getGameAchievements(steamid, appid) {
     getGlobalPercentages(appid),
   ]);
 
-  const raw = player?.achievements ?? [];
+  // Drop malformed entries rather than failing the whole game
+  const raw = Array.isArray(player?.achievements)
+    ? player.achievements.filter((a) => a && typeof a.apiname === 'string')
+    : [];
   const achievements = raw.map((a) => {
     const info = schema[a.apiname] ?? {};
-    const unlocked = a.achieved === 1;
+    const unlocked = Number(a.achieved) === 1;
     return {
       apiName: a.apiname,
       name: a.name || info.displayName || a.apiname,
       description: a.description || info.description || '',
-      hidden: info.hidden === 1,
+      hidden: Number(info.hidden) === 1,
       unlocked,
-      unlockedAt: unlocked && a.unlocktime ? new Date(a.unlocktime * 1000).toISOString() : null,
+      unlockedAt: unlocked ? toIso(a.unlocktime) : null,
       globalPercent: global[a.apiname] ?? null,
       // colour icon once unlocked, grey "locked" icon otherwise
       icon: (unlocked ? info.icon : info.icongray) || info.icon || null,
@@ -136,10 +152,8 @@ async function mapLimit(items, limit, fn) {
 
 // One game's achievements, with the game's name/images from the owned-games list.
 async function getGameAchievementDetail(steamid, appid) {
-  const [owned, detail] = await Promise.all([
-    getOwnedGames(steamid),
-    getGameAchievements(steamid, appid),
-  ]);
+  const { owned } = await getLibrary(steamid);
+  const detail = await getGameAchievements(steamid, appid);
   const game = owned.find((g) => g.appid === Number(appid));
   return {
     ...detail,
@@ -152,7 +166,7 @@ async function getGameAchievementDetail(steamid, appid) {
 
 // Achievement summary across the player's `top` most-played games.
 async function getAchievementOverview(steamid, { top = 10 } = {}) {
-  const owned = await getOwnedGames(steamid);
+  const { owned } = await getLibrary(steamid);
   const candidates = owned
     .filter((g) => g.minutesTotal > 0)
     .sort((a, b) => b.minutesTotal - a.minutesTotal)
@@ -197,8 +211,15 @@ async function getAchievementOverview(steamid, { top = 10 } = {}) {
   const unlockedTotal = games.reduce((s, g) => s + g.unlocked, 0);
   const achievementTotal = games.reduce((s, g) => s + g.total, 0);
 
+  let emptyReason = null;
+  if (owned.length === 0) emptyReason = 'NO_GAMES';
+  else if (candidates.length === 0) emptyReason = 'NO_PLAYTIME';
+  else if (games.length === 0) emptyReason = 'NO_ACHIEVEMENTS';
+
   return {
     steamid,
+    isEmpty: emptyReason !== null,
+    emptyReason,
     gamesChecked: candidates.length,
     totals: {
       gamesWithAchievements: games.length,
