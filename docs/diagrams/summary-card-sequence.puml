@@ -1,62 +1,67 @@
 @startuml
-title Steam Wrapped - Generate, Download, and Share Summary Card
+title Steam Wrapped - Summary Card Modal, Download, and Sharing
 
 autonumber
 
 actor User
-participant "Dashboard\n(Next.js)" as Dashboard
-participant "SummaryCard\n(React component)" as Card
+participant "Dashboard" as Dashboard
+participant "ProfileHeader" as Header
+participant "SummaryCard modal" as Card
 participant "html-to-image" as Renderer
-participant "Browser DOM\nand Blob APIs" as Browser
-participant "Social platform\nor device share sheet" as Social
+participant "Browser APIs\n(DOM, clipboard, Web Share)" as Browser
+participant "Social platform" as Social
 
-User -> Dashboard: Open public profile dashboard
-Dashboard -> Dashboard: Fetch profile stats
-Dashboard -> Dashboard: Store profile, totals,\nand played games
-Dashboard --> User: Display dashboard
+User -> Dashboard: Open profile dashboard
+Dashboard -> Dashboard: Load profile, games,\nand achievement summaries
+Dashboard --> User: Show dashboard
 
-User -> Dashboard: Click "Generate Summary Card"
-Dashboard -> Card: Render summary card
-Card --> User: Show totals, most played game,\nand top-games bar graph
+User -> Header: Click Generate Summary Card
+Header -> Dashboard: Toggle showSummary
+Dashboard -> Card: Render modal with profile,\ntotals, genre title, top games,\nand achievement highlights
+Card --> User: Display summary card
 
-alt Download summary card
-  User -> Card: Click "Download"
+alt Download PNG
+  User -> Card: Click Download
   Card -> Renderer: toPng(cardRef, pixelRatio=2)
-  Renderer -> Browser: Read rendered card styles and content
-  Browser --> Renderer: PNG data URL
-  Renderer --> Card: Return PNG data URL
+  Renderer --> Card: Rendered card PNG data URL
   Card -> Browser: Create download link
-  Browser --> User: Download steam-wrapped.png
-else Share to Instagram
+  Browser --> User: Download Steam Wrapped PNG
+else Instagram
   User -> Card: Click Instagram
   Card -> Renderer: toPng(cardRef, pixelRatio=2)
-  Renderer -> Browser: Render visible card as PNG
-  Browser --> Renderer: PNG data URL
-  Renderer --> Card: Return PNG data URL
-  Card -> Browser: Convert data URL to PNG File
-
-  alt Browser supports file sharing
+  Renderer --> Card: Rendered card PNG data URL
+  Card -> Browser: Convert PNG data URL to File
+  alt Device supports sharing files
     Card -> Browser: navigator.share({ files: [image] })
-    Browser -> Social: Open device share sheet
-    Social --> User: Share PNG to Instagram
-  else Browser does not support file sharing
-    Card -> Browser: Copy summary URL
-    Browser --> User: Confirm link copied
+    Browser -> Social: Open native share sheet
+    Social --> User: Share image to Instagram
+  else File sharing unavailable
+    Card -> Renderer: Render card PNG again for copy action
+    Renderer --> Card: PNG data URL
+    Card -> Browser: Copy PNG data URL to clipboard
+    Browser --> Card: Copy result
     Card -> Social: Open Instagram
-    Social --> User: Upload downloaded PNG manually
-    Card --> User: Show fallback instructions
+    Card --> User: Suggest downloading PNG and uploading manually
   end
-else Share through social link
+else Social link sharing
   alt X/Twitter, Facebook, or LinkedIn
-    User -> Card: Select social platform
-    Card -> Social: Open platform share URL
+    User -> Card: Click social platform
+    Card -> Social: Open share URL with dashboard URL
     Social --> User: Compose social post
-  else Copy summary link
-    User -> Card: Click copy link
-    Card -> Browser: navigator.clipboard.writeText(summary URL)
-    Browser --> Card: Copy completed
-    Card --> User: Show copied confirmation
+  else Copy card image
+    User -> Card: Click copy icon
+    Card -> Renderer: toPng(cardRef, pixelRatio=2)
+    Renderer --> Card: Rendered card PNG data URL
+    Card -> Browser: navigator.clipboard.writeText(data URL)
+    Browser --> Card: Copy result
+    Card --> User: Show copied confirmation or error
   end
+end
+
+opt Dismiss modal
+  User -> Card: Click close, backdrop, or press Escape
+  Card -> Dashboard: onClose()
+  Dashboard --> User: Return to dashboard
 end
 
 @enduml
