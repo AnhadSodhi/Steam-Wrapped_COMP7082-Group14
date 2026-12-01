@@ -7,6 +7,7 @@ gaming habits, favourite genres, playtime, and achievements.
 
 - [`frontend/`](./frontend/) - Next.js application and user interface.
 - [`backend/`](./backend/) - Express API that fetches data from Steam.
+- Frontend and backend unit test suites cover the main UI and service behavior.
 - [`docs/diagrams/`](./docs/diagrams/) - PlantUML architecture and interaction diagrams.
 
 ## Running locally
@@ -41,10 +42,17 @@ Steam profile. The frontend expects the backend at
 
 PlantUML source diagrams for the application are available in [`docs/diagrams/`](./docs/diagrams/):
 
-- [Component architecture diagram](./docs/diagrams/component-architecture.puml) - high-level client, server, Steam API, and planned quiz interactions.
-- [Class diagram](./docs/diagrams/class-diagram.puml) - frontend components, backend services, and Steam API data.
-- [Profile search sequence diagram](./docs/diagrams/profile-search-sequence.puml) - searching for a user and viewing their information.
-- [Summary card sequence diagram](./docs/diagrams/summary-card-sequence.puml) - generating, downloading, and sharing a user's stats card.
-- [Profile search state diagram](./docs/diagrams/profile-search-state.puml) - states from entering a search through displaying the dashboard.
+- [Component architecture diagram](./docs/diagrams/component-architecture.puml) - current frontend features, backend services, external APIs, and CI.
+- [Class diagram](./docs/diagrams/class-diagram.puml) - current frontend components, API routes, services, and data models.
+- [Profile search sequence diagram](./docs/diagrams/profile-search-sequence.puml) - searching, taking the quiz, and loading the dashboard.
+- [Summary card sequence diagram](./docs/diagrams/summary-card-sequence.puml) - opening the summary modal, exporting its PNG, and sharing.
+- [Profile search state diagram](./docs/diagrams/profile-search-state.puml) - search, quiz, dashboard, achievements, and comparison states.
 
 The `.puml` files can be rendered with [PlantUML](https://plantuml.com/) or a PlantUML editor extension.
+
+## Testing
+
+Unit tests cover frontend behavior, including profile and quiz interactions, and backend
+behavior, including API routes, Steam data handling, achievements, and profile comparisons.
+The current GitHub Actions workflow builds the frontend and starts the backend to verify
+its health endpoint; it does not invoke the unit-test suites.

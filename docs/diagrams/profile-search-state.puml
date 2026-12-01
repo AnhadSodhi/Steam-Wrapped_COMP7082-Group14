@@ -1,37 +1,76 @@
 @startuml
-title Steam Wrapped - Profile Search and Viewing State Diagram
+title Steam Wrapped - User Journey and Feature States
 
-[*] --> Idle
+[*] --> Home
 
-state "Search form ready" as Idle
-state "Validating query" as Validating
-state "Loading profile" as LoadingProfile
-state "Profile result shown" as ProfileLoaded
-state "Private profile shown" as PrivateProfile
-state "Loading dashboard data" as LoadingDashboard
-state "Dashboard shown" as DashboardDisplayed
-state "Error shown" as Error
+state "Home / Search" as Home
+state "Searching profile" as Searching
+state "Profile card shown" as ProfileCard
+state "Private profile" as PrivateProfile
+state "Loading quiz data" as QuizLoading
+state "Not enough data" as QuizInsufficient
+state "Quiz error" as QuizError
+state "Answering quiz" as QuizActive
+state "Answer revealed" as QuizAnswered
+state "Quiz results" as QuizResults
+state "Loading dashboard" as DashboardLoading
+state "Dashboard overview" as Overview
+state "Played games library" as Library
+state "Achievements view" as Achievements
+state "Game achievement details" as GameDetails
+state "Summary card modal" as Summary
+state "Compare form" as CompareForm
+state "Comparing profiles" as CompareLoading
+state "Comparison results" as CompareResults
+state "Comparison error" as CompareError
+state "Dashboard load error" as DashboardError
 
-Idle --> Validating : submit form
-Validating --> Idle : query is blank
-Validating --> LoadingProfile : query is non-blank
+Home --> Searching : submit non-empty search
+Home --> Home : submit blank search
+Searching --> ProfileCard : profile found
+Searching --> Home : search error / not found
+ProfileCard --> PrivateProfile : profile is not public
+ProfileCard --> QuizLoading : public profile / Start Wrapped
+PrivateProfile --> Home : edit search
 
-LoadingProfile --> ProfileLoaded : public profile returned
-LoadingProfile --> PrivateProfile : private profile returned
-LoadingProfile --> Error : not found / API error
+QuizLoading --> QuizActive : profile has at least 4 played games
+QuizLoading --> QuizInsufficient : fewer than 4 played games
+QuizLoading --> QuizError : profile stats unavailable
+QuizInsufficient --> DashboardLoading : view Wrapped
+QuizError --> Home : return to search
 
-ProfileLoaded --> LoadingDashboard : select View Wrapped
-PrivateProfile --> Idle : edit search
-ProfileLoaded --> Idle : edit search
+QuizActive --> QuizAnswered : select answer
+QuizAnswered --> QuizActive : next challenge
+QuizAnswered --> QuizResults : continue after final answer
+QuizResults --> QuizActive : try again
+QuizResults --> DashboardLoading : Reveal My Steam Wrapped
 
-LoadingDashboard --> DashboardDisplayed : profile stats returned
-LoadingDashboard --> Error : invalid ID / private games / API error
+DashboardLoading --> Overview : profile and game data loaded
+DashboardLoading --> DashboardError : profile request failed
+DashboardError --> [*] : leave dashboard
 
-Error --> Idle : edit search
-Error --> LoadingProfile : retry profile search
-Error --> LoadingDashboard : retry dashboard request
+Overview --> Summary : generate summary card
+Summary --> Overview : close / Escape / click backdrop
+Overview --> Library : open played games
+Library --> Overview : select Overview
+Overview --> Achievements : open Achievements
+Library --> Achievements : select Achievements
+Library --> Summary : generate summary card
+Achievements --> Summary : generate summary card
+Achievements --> GameDetails : select a game
+GameDetails --> Achievements : close / Escape
+Summary --> Library : close / Escape / click backdrop\n(return to Library)
+Summary --> Achievements : close / Escape / click backdrop\n(return to Achievements)
 
-DashboardDisplayed --> Idle : new search
-DashboardDisplayed --> [*] : leave application
+Overview --> CompareForm : open Compare with a Friend
+Library --> CompareForm : open Compare with a Friend
+Achievements --> CompareForm : open Compare with a Friend
+CompareForm --> CompareLoading : submit valid friend profile
+CompareForm --> CompareForm : blank input
+CompareLoading --> CompareResults : comparison loaded
+CompareLoading --> CompareError : invalid input / API error
+CompareError --> CompareLoading : submit corrected input
+CompareResults --> CompareLoading : compare another profile
+CompareResults --> Overview : return to dashboard
 
 @enduml
