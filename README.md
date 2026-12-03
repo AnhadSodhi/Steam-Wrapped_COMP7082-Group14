@@ -56,3 +56,17 @@ Unit tests cover frontend behavior, including profile and quiz interactions, and
 behavior, including API routes, Steam data handling, achievements, and profile comparisons.
 The current GitHub Actions workflow builds the frontend and starts the backend to verify
 its health endpoint; it does not invoke the unit-test suites.
+
+## Preview
+### The opening screen with search functionality
+![Search Screen](Screenshots/image-4.png)
+### Initial quiz screen
+![Quiz Screen](Screenshots/image.png)
+### Your identity type
+![Gamer Identity](Screenshots/image-1.png)
+### The main steam wrapped page
+![Steam Wrapped Main Page](Screenshots/image-2.png)
+### A downloadable card for sharing
+![Steam Card](Screenshots/velocirapture-steam-wrapped.png)
+### Compare with a friend
+![Compare](Screenshots/image-3.png)
