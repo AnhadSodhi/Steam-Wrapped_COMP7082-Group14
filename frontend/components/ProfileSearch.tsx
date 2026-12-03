@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FaSearch } from "react-icons/fa";
+import { FaSearch, FaExclamationCircle } from "react-icons/fa";
 import ProfileCard from "./ProfileCard";
 
 interface SteamProfile {
@@ -72,9 +72,13 @@ export default function ProfileSearch() {
       </form>
       {/* Error Message */}
       {error && (
-        <p role="alert" className="mt-4 text-center text-red-500">
-          {error}
-        </p>
+        <div
+          role="alert"
+          className="mt-3 flex items-start gap-2 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-left text-sm text-red-400"
+        >
+          <FaExclamationCircle aria-hidden="true" className="mt-0.5 shrink-0" />
+          <span className="min-w-0 break-words">{error}</span>
+        </div>
       )}
 
       {profile && <ProfileCard profile={profile} />}

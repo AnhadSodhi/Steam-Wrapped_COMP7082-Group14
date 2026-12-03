@@ -1,0 +1,89 @@
+name: Unit Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm ci
+        working-directory: backend
+      - name: Run backend unit and integration tests
+        run: npm test
+        working-directory: backend
+      - run: npm ci
+        working-directory: frontend
+      - name: Build frontend
+        run: npm run build
+        env:
+          BACKEND_URL: http://127.0.0.1:3001
+        working-directory: frontend
+      - name: Install test dependencies
+        run: python -m pip install pytest requests
+      - name: Start local servers and run tests
+        run: |
+          if [[ -z "$STEAM_API_KEY" ]]; then
+            echo "Set the STEAM_API_KEY repository secret to run the Steam API integration tests."
+            exit 1
+          fi
+
+          npm start --prefix backend > backend/server.log 2>&1 &
+          backend_pid=$!
+          npm start --prefix frontend > frontend/server.log 2>&1 &
+          frontend_pid=$!
+          trap 'kill "$backend_pid" "$frontend_pid" 2>/dev/null || true' EXIT
+
+          backend_ready=false
+          for attempt in {1..30}; do
+            health_response="$(curl --fail --silent http://127.0.0.1:3001/health || true)"
+            if [[ "$health_response" == *'"hasKey":true'* ]]; then
+              backend_ready=true
+              break
+            fi
+            if ! kill -0 "$backend_pid" 2>/dev/null; then
+              cat backend/server.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if [[ "$backend_ready" != true ]]; then
+            cat backend/server.log
+            echo "Backend did not become ready; check the STEAM_API_KEY repository secret."
+            exit 1
+          fi
+
+          frontend_ready=false
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:3000/ > /dev/null; then
+              frontend_ready=true
+              break
+            fi
+            if ! kill -0 "$frontend_pid" 2>/dev/null; then
+              cat frontend/server.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if [[ "$frontend_ready" != true ]]; then
+            cat frontend/server.log
+            echo "Frontend did not become ready."
+            exit 1
+          fi
+
+          python -m pytest test_steamwrapped.py
+        env:
+          BACKEND_URL: http://127.0.0.1:3001
+          STEAM_API_KEY: ${{ secrets.STEAM_API_KEY }}

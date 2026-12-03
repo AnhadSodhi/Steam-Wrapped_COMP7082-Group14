@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, type SubmitEvent } from "react";
+import { useState, type FormEvent } from "react";
 import Link from "next/link";
-import { FaArrowLeft, FaSteam, FaUserFriends } from "react-icons/fa";
+import { FaArrowLeft, FaSteam, FaExclamationCircle } from "react-icons/fa";
 
 type Player = {
   profile: {
@@ -21,26 +21,26 @@ type Player = {
   topGame: { name: string; header: string; hours: number } | null;
 };
 
-type SharedGame = {
-  appid: number;
-  name: string;
-  header: string;
-  minutesA: number;
-  minutesB: number;
-};
-
-type Comparison = {
+type ComparisonData = {
   players: [Player, Player];
   sharedCount: number;
-  shared: SharedGame[];
+  shared: {
+    appid: number;
+    name: string;
+    header: string;
+    minutesA: number;
+    minutesB: number;
+  }[];
   similarity: { owned: number; played: number };
 };
 
-const ROWS: {
+type StatConfig = {
   label: string;
   key: keyof Player["stats"];
   lowerWins?: boolean;
-}[] = [
+};
+
+const STATS: StatConfig[] = [
   { label: "Games owned", key: "gamesOwned" },
   { label: "Games played", key: "gamesPlayed" },
   { label: "Never played", key: "neverPlayed", lowerWins: true },
@@ -48,238 +48,191 @@ const ROWS: {
   { label: "Hours (last 2 weeks)", key: "hoursLast2Weeks" },
 ];
 
-const VERDICTS: [number, string][] = [
-  [0.5, "Gaming twins"],
-  [0.25, "Plenty in common"],
-  [0.1, "Some overlap"],
-];
-
-const box = "rounded-2xl border border-slate-700 bg-[#162235]";
-const pct = (n: number) => `${Math.round(n * 100)}%`;
-const hrs = (minutes: number) => `${(minutes / 60).toFixed(1)}h`;
-const verdict = (score: number) =>
-  VERDICTS.find(([min]) => score >= min)?.[1] ??
-  "Completely different libraries";
-const wins = (mine: number, other: number, lowerWins = false) =>
-  lowerWins ? mine < other : mine > other;
-
-function Thumb({ src }: { src: string }) {
-  return (
-    <img
-      src={src}
-      alt=""
-      loading="lazy"
-      className="h-12 w-24 shrink-0 rounded-lg object-cover"
-    />
-  );
-}
+// Generayes a string based on Jaccard similarity score
+const getVerdict = (s: number) =>
+  s >= 0.5
+    ? "Gaming twins"
+    : s >= 0.25
+      ? "Plenty in common"
+      : s >= 0.1
+        ? "Some overlap"
+        : "Completely different";
 
 export default function Compare({ steamid }: { steamid: string }) {
   const [friend, setFriend] = useState("");
-  const [data, setData] = useState<Comparison | null>(null);
+  const [data, setData] = useState<ComparisonData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function handleSubmit(e: SubmitEvent<HTMLFormElement>) {
+  // Handles form submissiion
+  const handleCompare = async (e: FormEvent) => {
     e.preventDefault();
-    const other = friend.trim();
-    if (!other) return;
-
+    if (!friend.trim()) return;
     setLoading(true);
     setError("");
-    setData(null);
+
     try {
-      const query = new URLSearchParams({ a: steamid, b: other });
-      const res = await fetch(`/api/compare?${query}`);
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error || "Comparison failed");
-      setData(body);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Comparison failed");
+      const res = await fetch(`/api/compare?a=${steamid}&b=${friend.trim()}`);
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Comparison failed");
+      setData(json);
+    } catch (err: any) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
-  }
+  };
 
   return (
     <main className="min-h-screen bg-[#0b1220] px-4 py-6 text-slate-100 sm:px-6 lg:px-10">
       <div className="mx-auto max-w-6xl">
         <Link
           href={`/dashboard/${steamid}`}
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-300 transition hover:text-white"
+          className="inline-flex items-center gap-2 text-sm text-slate-300 hover:text-white"
         >
-          <FaArrowLeft className="text-xs" aria-hidden="true" />
-          <FaSteam className="text-xl text-sky-400" aria-hidden="true" />
-          <span>Back to Steam Wrapped</span>
+          <FaArrowLeft /> <FaSteam className="text-sky-400" /> Back to Steam
+          Wrapped
         </Link>
 
-        <h1 className="mt-4 text-3xl font-extrabold">Compare with a friend</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Enter a SteamID64, a vanity name or a profile URL.
-        </p>
+        <h1 className="mt-4 text-3xl font-extrabold">Compare Libraries</h1>
 
-        <form
-          onSubmit={handleSubmit}
-          className="mt-4 flex flex-col gap-3 sm:flex-row"
-        >
+        <form onSubmit={handleCompare} className="mt-4 flex gap-3">
           <input
             value={friend}
             onChange={(e) => setFriend(e.target.value)}
-            placeholder="e.g. gabelogannewell"
-            aria-label="Friend's Steam ID, vanity name or profile URL"
-            className="flex-1 rounded-xl border border-slate-700 bg-[#162235] px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
+            placeholder="Friend's SteamID64, vanity name or URL"
+            className="flex-1 rounded-xl border border-slate-700 bg-[#162235] px-4 py-2.5 text-sm focus:border-sky-400 focus:outline-none"
           />
           <button
-            type="submit"
             disabled={loading || !friend.trim()}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-sky-500 px-6 py-2.5 text-sm font-bold text-white transition hover:bg-sky-400 disabled:opacity-50"
+            className="rounded-xl bg-sky-500 px-6 py-2.5 font-bold hover:bg-sky-400 disabled:opacity-50"
           >
-            <FaUserFriends aria-hidden="true" />
             {loading ? "Comparing..." : "Compare"}
           </button>
         </form>
 
-        {error && <p className="mt-4 text-sm text-rose-400">{error}</p>}
-        {data && <Results data={data} />}
+        {error && (
+          <div
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-lg border border-red-500/20 bg-red-500/5 px-3 py-2 text-left text-sm text-red-400"
+          >
+            <FaExclamationCircle
+              aria-hidden="true"
+              className="mt-0.5 shrink-0"
+            />
+            <span className="min-w-0 break-words">{error}</span>
+          </div>
+        )}
+        {data && <ResultsView data={data} />}
       </div>
     </main>
   );
 }
 
-function Results({ data }: { data: Comparison }) {
+function ResultsView({ data }: { data: ComparisonData }) {
   const [a, b] = data.players;
   const { owned, played } = data.similarity;
 
   return (
     <div className="mt-6 space-y-6">
       <div className="grid gap-4 lg:grid-cols-3">
-        <section className={`${box} p-5 text-center`}>
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-sky-400">
-            Library similarity
+        <div className="rounded-2xl border border-slate-700 bg-[#162235] p-5 text-center">
+          <p className="text-xs font-bold uppercase tracking-widest text-sky-400">
+            Library Similarity
           </p>
-          <p className="mt-2 text-5xl font-extrabold">{pct(owned)}</p>
-          <p className="mt-1 text-sm font-semibold text-slate-200">
-            {verdict(owned)}
+          <p className="mt-2 text-5xl font-extrabold">
+            {Math.round(owned * 100)}%
           </p>
+          <p className="mt-1 text-sm font-semibold">{getVerdict(owned)}</p>
           <p className="mt-3 text-xs text-slate-400">
-            Jaccard similarity: games you both own ÷ games either of you owns (
-            {data.sharedCount} shared). Only games you have both played:{" "}
-            {pct(played)}.
+            Played match: {Math.round(played * 100)}% ({data.sharedCount}{" "}
+            shared)
           </p>
-        </section>
+        </div>
 
-        <section className={`${box} p-5 lg:col-span-2`}>
-          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-            {[a, b].map(({ profile }) => (
-              <a
-                key={profile.steamid}
-                href={profile.profileUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="flex min-w-0 flex-col items-center gap-1 hover:text-sky-300"
-              >
-                <img
-                  src={profile.avatar}
-                  alt=""
-                  className="h-12 w-12 rounded-xl border border-slate-600"
-                />
-                <span className="max-w-full truncate text-sm font-bold">
-                  {profile.name}
-                </span>
-              </a>
-            ))}
-            <span className="col-start-2 row-start-1 text-xs font-bold text-slate-500">
-              VS
-            </span>
+        <div className="rounded-2xl border border-slate-700 bg-[#162235] p-5 lg:col-span-2">
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center text-center">
+            <ProfileSummary player={a} />
+            <span className="text-xs font-bold text-slate-500">VS</span>
+            <ProfileSummary player={b} />
           </div>
 
-          <dl className="mt-3 divide-y divide-slate-700">
-            {ROWS.map(({ label, key, lowerWins }) => {
-              const cell = (mine: number, other: number, align: string) => (
-                <dd
-                  className={`${align} text-lg font-bold tabular-nums ${
-                    wins(mine, other, lowerWins) ? "text-emerald-400" : ""
-                  }`}
-                >
-                  {mine.toLocaleString()}
-                </dd>
-              );
+          <dl className="mt-4 divide-y divide-slate-700">
+            {STATS.map(({ label, key, lowerWins }) => {
+              const valA = a.stats[key];
+              const valB = b.stats[key];
+              const aWins = lowerWins ? valA < valB : valA > valB;
+              const bWins = lowerWins ? valB < valA : valB > valA;
               return (
                 <div
                   key={key}
-                  className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 py-2"
+                  className="grid grid-cols-[1fr_auto_1fr] items-center py-2 text-sm"
                 >
-                  {cell(a.stats[key], b.stats[key], "text-right")}
-                  <dt className="w-32 text-center text-xs text-slate-400 sm:w-44">
+                  <dd
+                    className={`text-right font-bold ${aWins ? "text-emerald-400" : ""}`}
+                  >
+                    {valA.toLocaleString()}
+                  </dd>
+                  <dt className="text-center text-xs text-slate-400 px-4">
                     {label}
                   </dt>
-                  {cell(b.stats[key], a.stats[key], "text-left")}
+                  <dd
+                    className={`text-left font-bold ${bWins ? "text-emerald-400" : ""}`}
+                  >
+                    {valB.toLocaleString()}
+                  </dd>
                 </div>
               );
             })}
           </dl>
-
-          <div className="mt-3 grid grid-cols-2 gap-3">
-            {[a, b].map(({ profile, topGame }) => (
-              <div
-                key={profile.steamid}
-                className="flex items-center gap-3 rounded-xl border border-slate-700 bg-[#0f1a2b] p-2"
-              >
-                {topGame ? (
-                  <>
-                    <Thumb src={topGame.header} />
-                    <div className="min-w-0">
-                      <p className="text-[10px] font-bold uppercase tracking-widest text-sky-400">
-                        Most played
-                      </p>
-                      <p className="truncate text-sm font-semibold">
-                        {topGame.name}
-                      </p>
-                      <p className="text-xs text-slate-400">{topGame.hours}h</p>
-                    </div>
-                  </>
-                ) : (
-                  <p className="p-1 text-xs text-slate-400">No games played</p>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
+        </div>
       </div>
 
-      <section>
-        <h2 className="text-xl font-bold">
-          Games you both own ({data.sharedCount})
-        </h2>
-        {data.shared.length === 0 ? (
-          <p className="mt-2 text-sm text-slate-400">No games in common.</p>
-        ) : (
-          <ul className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {data.shared.map((g) => (
-              <li
-                key={g.appid}
-                className="flex items-center gap-3 rounded-xl border border-slate-700 bg-[#162235] p-2"
-              >
-                <Thumb src={g.header} />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold" title={g.name}>
-                    {g.name}
-                  </p>
-                  <p className="truncate text-xs text-slate-400">
-                    {a.profile.name}: {hrs(g.minutesA)} · {b.profile.name}:{" "}
-                    {hrs(g.minutesB)}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        {data.sharedCount > data.shared.length && (
-          <p className="mt-3 text-xs text-slate-500">
-            Showing the {data.shared.length} most-played shared games.
-          </p>
-        )}
-      </section>
+      <div>
+        <h2 className="text-xl font-bold">Shared Games ({data.sharedCount})</h2>
+        <ul className="mt-3 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {data.shared.map((g) => (
+            <li
+              key={g.appid}
+              className="flex items-center gap-3 rounded-xl border border-slate-700 bg-[#162235] p-2"
+            >
+              <img
+                src={g.header}
+                className="h-12 w-24 rounded-lg object-cover shrink-0"
+                alt=""
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-semibold">{g.name}</p>
+                <p className="truncate text-xs text-slate-400">
+                  {Math.round(g.minutesA / 60)}h vs{" "}
+                  {Math.round(g.minutesB / 60)}h
+                </p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
+  );
+}
+
+function ProfileSummary({ player }: { player: Player }) {
+  const { profile } = player;
+  return (
+    <a
+      href={profile.profileUrl}
+      target="_blank"
+      rel="noreferrer"
+      className="flex flex-col items-center gap-1"
+    >
+      <img
+        src={profile.avatar}
+        className="h-12 w-12 rounded-xl border border-slate-600"
+        alt=""
+      />
+      <span className="text-sm font-bold truncate max-w-[120px]">
+        {profile.name}
+      </span>
+    </a>
   );
 }

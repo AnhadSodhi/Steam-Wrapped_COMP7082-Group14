@@ -1,67 +1,115 @@
 @startuml
-title Steam Wrapped - Search a Profile and View Information
+title Steam Wrapped - Profile Search, Quiz, and Dashboard
 
 autonumber
 
 actor User
 participant "ProfileSearch\n(Next.js)" as Search
-participant "Next.js rewrite\n/api/*" as Rewrite
-participant "Express ApiRouter" as Api
-participant "SteamService" as Service
+participant "Next.js API Rewrite" as Rewrite
+participant "Express API Routes" as Routes
+participant "SteamService" as SteamService
 participant "Steam Web API" as Steam
-participant "ProfileCard" as Card
-participant "Dashboard\n(Next.js)" as Dashboard
+participant "Steam Store API" as Store
+participant "ProfileCard" as ProfileCard
+participant "SteamQuiz" as Quiz
+participant "QuizQuestionFactory" as Questions
+participant "Dashboard" as Dashboard
+participant "AchievementService" as AchievementService
 
-User -> Search: Enter username, SteamID64,\nor profile URL
-User -> Search: Submit search form
-Search -> Search: Trim and validate query
+User -> Search: Enter vanity name, SteamID64,\nor profile URL
+User -> Search: Submit
+Search -> Search: Trim input; ignore blank query
 
-alt Query is empty
-  Search --> User: Keep form unchanged
-else Query is valid
-  Search -> Search: Set loading=true and clear error
-  Search -> Rewrite: GET /api/search?q=query
-  Rewrite -> Api: Forward GET /api/search?q=query
-  Api -> Service: resolveSteamId(query)
+Search -> Rewrite: GET /api/search?q=query
+alt No matching profile or API error
+  Rewrite --> Search: Non-2xx JSON error
+  Search --> User: Display search error
+else Profile found
+  Rewrite -> Routes: Forward search request
+  Routes -> SteamService: resolveSteamId(query)
 
-  alt Vanity name or /id/ URL
-    Service -> Steam: ResolveVanityURL
-    Steam --> Service: SteamID64
+  alt Vanity name or /id/ profile URL
+    SteamService -> Steam: ResolveVanityURL
+    Steam --> SteamService: SteamID64
   else SteamID64 or /profiles/ URL
-    Service --> Service: Use supplied SteamID64
+    SteamService -> SteamService: Use supplied ID
   end
 
-  Service -> Steam: GetPlayerSummaries(SteamID64)
-  Steam --> Service: Player summary
+  SteamService -> Steam: GetPlayerSummaries
+  Steam --> SteamService: Player summary
+  SteamService --> Routes: SteamProfile
+  Routes --> Rewrite: JSON profile
+  Rewrite --> Search: Profile search response
+  Search -> ProfileCard: Render profile card
 
-  alt Profile not found or Steam error
-    Service --> Api: Error with status and code
-    Api --> Rewrite: JSON error
-    Rewrite --> Search: Non-2xx response
-    Search --> User: Display error message
-  else Profile found
-    Service --> Api: SteamProfile
-    Api --> Rewrite: JSON profile
-    Rewrite --> Search: 200 profile response
-    Search -> Search: Set profile and loading=false
-    Search -> Card: Render profile
+  alt Profile is private
+    ProfileCard --> User: Show Private status
+  else Profile is public
+    ProfileCard --> User: Show Start Wrapped link
+    User -> Quiz: Open /quiz/:steamid
+    par Required profile stats
+      Quiz -> Rewrite: GET /api/profile/:steamid
+      Rewrite -> Routes: Forward profile request
+      Routes -> SteamService: getProfileStats(steamid)
+      SteamService -> Steam: GetPlayerSummaries + GetOwnedGames
+      Steam --> SteamService: Profile and games
+      opt Recent games exist
+        SteamService -> Store: Get most-recent game's genre
+        Store --> SteamService: Genre list
+      end
+      SteamService --> Routes: ProfileStats
+      Routes --> Rewrite: JSON stats
+      Rewrite --> Quiz: Profile and played games
+    else Optional achievement stats
+      Quiz -> Rewrite: GET /api/achievements/:steamid
+      Rewrite -> Routes: Forward achievements request
+      Routes -> AchievementService: getAchievementOverview(steamid)
+      AchievementService -> Steam: Player achievements, schemas,\nand global percentages
+      Steam --> AchievementService: Achievement data
+      AchievementService --> Routes: AchievementOverview
+      Routes --> Rewrite: JSON overview
+      Rewrite --> Quiz: Achievement data or unavailable
+    end
 
-    alt Profile is private
-      Card --> User: Show profile and Private status
-    else Profile is public
-      Card --> User: Show View Wrapped action
-      User -> Card: Select View Wrapped
-      Card -> Dashboard: Navigate to /dashboard/:steamid
-      Dashboard -> Rewrite: GET /api/profile/:steamid
-      Rewrite -> Api: Forward profile request
-      Api -> Service: getProfileStats(steamid)
-      Service -> Steam: GetPlayerSummaries + GetOwnedGames
-      Steam --> Service: Profile and owned games
-      Service --> Api: ProfileStats
-      Api --> Rewrite: JSON stats response
-      Rewrite --> Dashboard: 200 stats response
-      Dashboard -> Dashboard: Render profile and played games
-      Dashboard --> User: Display Steam Wrapped information
+    Quiz -> Questions: generateQuestions(profile, achievements?)
+    Questions --> Quiz: Shuffled questions
+
+    alt Fewer than four played games
+      Quiz --> User: Show insufficient data and dashboard link
+    else Quiz ready
+      loop Each question
+        Quiz --> User: Display choices
+        User -> Quiz: Choose answer
+        Quiz -> Quiz: Score answer and update streak
+        Quiz --> User: Reveal answer and XP
+        User -> Quiz: Continue
+      end
+      Quiz -> Quiz: Calculate accuracy, XP,\nbest streak, and rank
+      Quiz --> User: Show quiz results
+      User -> Dashboard: Select Reveal My Steam Wrapped
+
+      par Dashboard profile stats
+        Dashboard -> Rewrite: GET /api/profile/:steamid
+        Rewrite -> Routes: Forward profile request
+        Routes -> SteamService: getProfileStats(steamid)
+        SteamService --> Routes: ProfileStats
+        Routes --> Rewrite: JSON stats
+        Rewrite --> Dashboard: Profile, totals, games
+      else Dashboard achievement summaries
+        Dashboard -> Rewrite: GET /api/achievements/:steamid?top=10
+        Rewrite -> Routes: Forward top-games request
+        Routes -> AchievementService: getAchievementOverview(top=10)
+        AchievementService --> Routes: AchievementOverview
+        Routes --> Rewrite: JSON overview
+        Rewrite --> Dashboard: Achievement preview
+        Dashboard -> Rewrite: GET /api/achievements/:steamid
+        Rewrite -> Routes: Forward full summary request
+        Routes -> AchievementService: getAchievementOverview(default top)
+        AchievementService --> Routes: AchievementOverview
+        Routes --> Rewrite: JSON overview
+        Rewrite --> Dashboard: Summary-card achievement data
+      end
+      Dashboard --> User: Show dashboard overview
     end
   end
 end

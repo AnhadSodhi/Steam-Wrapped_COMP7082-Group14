@@ -1,82 +1,121 @@
-// compare.js — compare two players' libraries.
 const steam = require("./steam");
 
-const ids = (games) => new Set(games.map((g) => g.appid));
-const playedOnly = (games) => games.filter((g) => g.minutesTotal > 0);
-const sumMinutes = (games, key) =>
-  games.reduce((total, g) => total + g[key], 0);
-
-function jaccard(a, b) {
-  const inter = [...a].filter((x) => b.has(x)).length;
-  const union = a.size + b.size - inter;
-  return union ? inter / union : 0;
+// Extracts sets of all owned and played game IDs (played time greater than zero)
+// Returns an object with two sets: { all: Set, played: Set }
+function extractLibrarySets(games) {
+  const all = new Set();
+  const played = new Set();
+  for (const g of games) {
+    all.add(g.appid);
+    if (g.minutesTotal > 0) played.add(g.appid);
+  }
+  return { all, played };
 }
 
-function compareLibraries(ownedA, ownedB) {
-  const byIdB = new Map(ownedB.map((g) => [g.appid, g]));
+// Calculates the Jaccard similarity between two sets of game IDs
+// Jaccard formula: (A ∩ B) / (A ∪ B)
+function getJaccardSimilarity(setA, setB) {
+  // Calculates the games owned by both the players
+  let intersection = 0;
+  for (const id of setA) if (setB.has(id)) intersection++;
 
-  const shared = ownedA
-    .filter((g) => byIdB.has(g.appid))
-    .map((g) => ({
-      appid: g.appid,
-      name: g.name,
-      header: g.header,
-      minutesA: g.minutesTotal,
-      minutesB: byIdB.get(g.appid).minutesTotal,
-    }))
-    .sort((x, y) => y.minutesA + y.minutesB - (x.minutesA + x.minutesB));
+  // Taked the total size of both sets and subtracts intersection to remove duplocates
+  const union = setA.size + setB.size - intersection;
+  return union ? +(intersection / union).toFixed(3) : 0;
+}
 
-  const similarity = (a, b) => +jaccard(ids(a), ids(b)).toFixed(3);
+// Statiistics for the player
+function summarizePlayer(profile, owned) {
+  let gamesPlayed = 0;
+  let totalMinutes = 0;
+  let recentMinutes = 0;
+  let topGame = null;
+
+  for (const g of owned) {
+    totalMinutes += g.minutesTotal;
+    recentMinutes += g.minutes2Weeks;
+
+    // Tracks the gmaes' playtime and update the top played game
+    if (g.minutesTotal > 0) {
+      gamesPlayed++;
+      if (!topGame || g.minutesTotal > topGame.minutesTotal) {
+        topGame = g;
+      }
+    }
+  }
 
   return {
-    shared,
-    similarity: {
-      owned: similarity(ownedA, ownedB),
-      played: similarity(playedOnly(ownedA), playedOnly(ownedB)),
+    //  Profile and Statistics
+    profile: {
+      steamid: profile.steamid,
+      name: profile.personaname || profile.name,
+      avatar: profile.avatarfull || profile.avatar,
+      profileUrl: profile.profileurl || profile.profileUrl,
     },
-  };
-}
-
-function summarize({ steamid, name, avatar, profileUrl }, owned) {
-  const played = playedOnly(owned);
-  const top = played.reduce(
-    (best, g) => (!best || g.minutesTotal > best.minutesTotal ? g : best),
-    null,
-  );
-
-  return {
-    profile: { steamid, name, avatar, profileUrl },
     stats: {
       gamesOwned: owned.length,
-      gamesPlayed: played.length,
-      neverPlayed: owned.length - played.length,
-      hoursPlayed: Math.round(sumMinutes(played, "minutesTotal") / 60),
-      hoursLast2Weeks: Math.round(sumMinutes(owned, "minutes2Weeks") / 60),
+      gamesPlayed,
+      neverPlayed: owned.length - gamesPlayed,
+      hoursPlayed: Math.round(totalMinutes / 60),
+      hoursLast2Weeks: Math.round(recentMinutes / 60),
     },
-    topGame: top && {
-      name: top.name,
-      header: top.header,
-      hours: +(top.minutesTotal / 60).toFixed(1),
+    topGame: topGame && {
+      name: topGame.name,
+      header: topGame.header,
+      hours: +(topGame.minutesTotal / 60).toFixed(1),
     },
   };
 }
 
 async function getComparison(idA, idB) {
-  const [profA, profB, ownedA, ownedB] = await Promise.all([
-    steam.getPlayerSummary(idA),
-    steam.getPlayerSummary(idB),
-    steam.getOwnedGames(idA),
-    steam.getOwnedGames(idB),
-  ]);
+  // Fetch both players' profiles and owned games in parallel
+  // Tag errors with which player failed so the UI can say "your friend's library is hidden"
+  const load = (id, player) =>
+    steam.getLibrary(id).catch((err) => {
+      if (err instanceof steam.SteamError) err.extra = { ...err.extra, player };
+      throw err;
+    });
+  const [{ profile: profileA, owned: gamesA }, { profile: profileB, owned: gamesB }] =
+    await Promise.all([load(idA, 'a'), load(idB, 'b')]);
 
-  const { shared, similarity } = compareLibraries(ownedA, ownedB);
+  // Convert Player's B games into a map
+  const mapB = new Map(gamesB.map((g) => [g.appid, g]));
 
+  // Find shared games between the players
+  const shared = [];
+  for (const g of gamesA) {
+    const matchB = mapB.get(g.appid);
+    if (matchB) {
+      shared.push({
+        appid: g.appid,
+        name: g.name,
+        header: g.header,
+        minutesA: g.minutesTotal,
+        minutesB: matchB.minutesTotal,
+      });
+    }
+  }
+
+  // Sort shared games by combined playtime (highest first)
+  shared.sort((a, b) => b.minutesA + b.minutesB - (a.minutesA + a.minutesB));
+
+  // Extracts sets of all owned and played game IDs
+  const setsA = extractLibrarySets(gamesA);
+  const setsB = extractLibrarySets(gamesB);
+
+  // Returns the final similarity response
   return {
-    players: [summarize(profA, ownedA), summarize(profB, ownedB)],
+    players: [
+      summarizePlayer(profileA, gamesA),
+      summarizePlayer(profileB, gamesB),
+    ],
     sharedCount: shared.length,
     shared: shared.slice(0, 50),
-    similarity,
+    similarity: {
+      owned: getJaccardSimilarity(setsA.all, setsB.all),
+      played: getJaccardSimilarity(setsA.played, setsB.played),
+    },
   };
 }
 
-module.exports = { getComparison, compareLibraries, jaccard };
+module.exports = { getComparison };

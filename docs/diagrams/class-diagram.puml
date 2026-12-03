@@ -6,37 +6,53 @@ title Steam Wrapped - Class Diagram
 skinparam classAttributeIconSize 0
 skinparam packageStyle rectangle
 
-package "Frontend (Next.js)" {
-  class Home {
-    +render(): JSX.Element
-  }
-
-  class Navbar {
-    +render(): JSX.Element
-  }
-
+package "Frontend (Next.js / React)" {
+  class Home
   class ProfileSearch {
     -query: string
     -profile: SteamProfile
     -loading: boolean
     -error: string
     +handleSearch(event): Promise<void>
-    +render(): JSX.Element
   }
-
+  class FrontendUnitTests <<test suite>>
   class ProfileCard {
     +profile: SteamProfile
-    +render(): JSX.Element
+    +startWrapped(): void
   }
-
+  class NextApiRewrite
+  class SteamQuiz {
+    +steamid: string
+    -questions: Question[]
+    -current: number
+    -selected: string
+    -points: number[]
+    +handleAnswer(id): void
+    +handleNext(): void
+    +restartQuiz(): void
+  }
+  class QuizQuestionFactory <<utility>> {
+    +generateQuestions(stats, previousIds): Question[]
+  }
   class Dashboard {
     +steamid: string
-    -games: Game[]
-    -loading: boolean
-    -error: string
-    +loadProfile(): Promise<void>
-    +render(): JSX.Element
+    -view: View
+    -showSummary: boolean
+    -selectedGame: PanelGame
   }
+  class ProfileHeader
+  class SummaryCard {
+    +profile: SteamProfile
+    +totals: Totals
+    +achievements?: AchievementOverview
+    +downloadCard(): Promise<void>
+    +shareToInstagram(): Promise<void>
+    +copyLink(): Promise<boolean>
+  }
+  class PlayedGames
+  class Achievements
+  class GameDetailsPanel
+  class Compare
 
   class SteamProfile {
     +steamid: string
@@ -45,43 +61,73 @@ package "Frontend (Next.js)" {
     +profileUrl: string
     +isPublic: boolean
   }
-
   class Game {
     +appid: number
     +name: string
     +minutesTotal: number
     +minutes2Weeks: number
+    +lastPlayed: string
     +header: string
+  }
+  class Question {
+    +id: string
+    +category: string
+    +title: string
+    +question: string
+    +options: QuestionOption[]
+    +correctAnswer: string
+    +reveal: string
+  }
+  class QuestionOption {
+    +id: string
+    +label: string
+    +image?: string
+  }
+  class SteamStats {
+    +allPlayed: Game[]
+    +totals: Totals
+    +achievements: AchievementOverview
   }
 }
 
 package "Backend (Express)" {
-  class ApiRouter {
-    +GET /api/search?q
+  class ApiRoutes {
+    +GET /api/search
     +GET /api/profile/:steamid
+    +GET /api/achievements/:steamid
+    +GET /api/achievements/:steamid/:appid
+    +GET /api/compare
   }
-
   class SteamService {
     +resolveSteamId(input): Promise<string>
     +getPlayerSummary(steamid): Promise<SteamProfile>
     +getOwnedGames(steamid): Promise<Game[]>
     +getProfileStats(steamid, options): Promise<ProfileStats>
   }
-
+  class SteamCache <<utility>> {
+    +cached(key, ttl, fetcher): Promise<Value>
+  }
+  class AchievementService {
+    +getAchievementOverview(steamid, options): Promise<AchievementOverview>
+    +getGameAchievementDetail(steamid, appid): Promise<GameAchievementDetail>
+  }
+  class ComparisonService {
+    +getComparison(idA, idB): Promise<ComparisonResult>
+  }
+  class BackendUnitTests <<test suite>>
   class ProfileStats {
     +profile: SteamProfile
     +range: DateRange
     +totals: Totals
     +topGames: Game[]
     +recentGames: Game[]
+    +mostPlayedLast2Weeks: Game
     +allPlayed: Game[]
   }
-
   class DateRange {
     +from: string
     +to: string
   }
-
   class Totals {
     +gamesOwned: number
     +gamesPlayed: number
@@ -89,28 +135,132 @@ package "Backend (Express)" {
     +hoursPlayed: number
     +hoursLast2Weeks: number
   }
+  class AchievementOverview {
+    +totals: AchievementTotals
+    +games: AchievementGame[]
+    +rarestUnlocked: Unlock[]
+    +recentUnlocks: Unlock[]
+  }
+  class GameAchievementDetail {
+    +appid: number
+    +total: number
+    +unlocked: number
+    +completion: number
+    +achievements: Achievement[]
+  }
+  class AchievementTotals {
+    +gamesWithAchievements: number
+    +unlocked: number
+    +total: number
+    +averageCompletion: number
+    +perfectGames: number
+  }
+  class AchievementGame {
+    +appid: number
+    +name: string
+    +unlocked: number
+    +total: number
+    +completion: number
+    +perfect: boolean
+  }
+  class Achievement {
+    +name: string
+    +unlocked: boolean
+    +unlockedAt: string
+    +globalPercent: number
+  }
+  class Unlock {
+    +name: string
+    +globalPercent: number
+    +game: Game
+  }
+  class ComparisonResult {
+    +players: PlayerComparison[2]
+    +sharedCount: number
+    +shared: SharedGame[]
+    +similarity: SimilarityScores
+  }
+  class PlayerComparison {
+    +profile: SteamProfile
+    +stats: Totals
+    +topGame: Game
+  }
+  class SharedGame {
+    +appid: number
+    +name: string
+    +minutesA: number
+    +minutesB: number
+  }
+  class SimilarityScores {
+    +owned: number
+    +played: number
+  }
 }
 
 cloud "Steam Web API" as SteamApi
+cloud "Steam Store API" as StoreApi
+component "html-to-image" as HtmlToImage
+component "GitHub Actions\n(build and health checks)" as CI
 
-Home *-- Navbar
 Home *-- ProfileSearch
 ProfileSearch o-- ProfileCard
-ProfileSearch ..> SteamProfile : displays
-ProfileCard ..> SteamProfile : receives
-ProfileCard ..> Dashboard : links to
-Dashboard ..> Game : displays
+ProfileCard ..> SteamQuiz : /quiz/:steamid
+SteamQuiz ..> QuizQuestionFactory : generates questions
+QuizQuestionFactory ..> SteamStats : reads stats
+QuizQuestionFactory ..> Question : creates
+Question *-- QuestionOption
+ProfileSearch ..> NextApiRewrite : /api/search
+FrontendUnitTests ..> ProfileSearch : test interactions
+FrontendUnitTests ..> QuizQuestionFactory : test question generation
+FrontendUnitTests ..> SummaryCard : test card behavior
+SteamQuiz ..> NextApiRewrite : profile and achievements
+Dashboard *-- ProfileHeader
+Dashboard o-- SummaryCard
+Dashboard o-- PlayedGames
+Dashboard o-- Achievements
+Dashboard o-- GameDetailsPanel
+Dashboard ..> Compare : /compare/:steamid
+Dashboard ..> NextApiRewrite : profile and achievements
+Compare ..> NextApiRewrite : /api/compare
+NextApiRewrite --> ApiRoutes : forwards /api/*
+SummaryCard ..> HtmlToImage : exports rendered PNG
+SummaryCard ..> AchievementOverview : displays highlights
+PlayedGames ..> Game : displays
+Achievements ..> AchievementOverview : displays
+GameDetailsPanel ..> GameAchievementDetail : displays
+Achievements ..> NextApiRewrite : /api/achievements/:steamid
+GameDetailsPanel ..> NextApiRewrite : /api/achievements/:steamid/:appid
 
-ApiRouter --> SteamService : delegates
-SteamService ..> SteamProfile : creates
+ApiRoutes --> SteamService : delegates
+ApiRoutes --> AchievementService : delegates
+ApiRoutes --> ComparisonService : delegates
+BackendUnitTests ..> ApiRoutes : test routes
+BackendUnitTests ..> SteamService : test profile/stat logic
+BackendUnitTests ..> AchievementService : test achievement logic
+BackendUnitTests ..> ComparisonService : test comparison logic
+SteamService ..> SteamCache : caches Steam responses
+AchievementService ..> SteamCache : reuses cached helper
+AchievementService --> SteamService : owned games and Steam calls
+ComparisonService --> SteamService : profiles and libraries
+SteamService ..> SteamProfile : maps
 SteamService ..> Game : maps
 SteamService ..> ProfileStats : builds
-ProfileStats *-- DateRange
 ProfileStats *-- Totals
-ProfileStats o-- Game
-SteamService --> SteamApi : fetches data
-
-ProfileSearch ..> ApiRouter : /api/search
-Dashboard ..> ApiRouter : /api/profile/:steamid
+ProfileStats *-- DateRange
+AchievementService ..> AchievementOverview : builds
+AchievementOverview *-- AchievementTotals
+AchievementOverview o-- AchievementGame
+AchievementOverview o-- Unlock
+AchievementService ..> GameAchievementDetail : builds
+GameAchievementDetail o-- Achievement
+ComparisonService ..> ComparisonResult : builds
+ComparisonResult o-- PlayerComparison
+ComparisonResult o-- SharedGame
+ComparisonResult *-- SimilarityScores
+SteamService --> SteamApi : profile and games
+SteamService --> StoreApi : genre lookup
+AchievementService --> SteamApi : achievements and schemas
+CI ..> Home : frontend build
+CI ..> ApiRoutes : backend startup and /health check
 
 @enduml

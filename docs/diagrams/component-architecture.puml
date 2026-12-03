@@ -7,55 +7,85 @@ skinparam packageStyle rectangle
 actor User
 
 package "Client" {
-  component "Web Browser" as Browser
-  component "Next.js UI" as Frontend {
-    component "Profile Search" as Search
+  component "Next.js Frontend" as Frontend {
+    component "Profile Search\nand Profile Card" as Search
+    component "Steam Quiz" as Quiz
+    component "Question Generator\n(frontend utility)" as QuestionGenerator
     component "Dashboard" as Dashboard
-    component "Summary Card" as Summary
-    component "Quiz Feature\n(planned)" as Quiz
+    component "Summary Card\n(modal)" as Summary
+    component "html-to-image\nPNG exporter" as ImageExporter
+    component "Played Games\nand Game Details" as Games
+    component "Achievements" as Achievements
+    component "Compare with a Friend" as Compare
   }
+  component "Frontend Unit Tests" as FrontendTests
+  component "Next.js API Rewrite\n/api/*" as Rewrite
 }
 
 package "Server" {
   component "Express API" as Api
   component "API Routes" as Routes
-  component "Steam Service Layer" as Service
-  component "In-memory cache\n(currently limited)" as Cache
+  component "Steam Service" as SteamService
+  component "Achievement Service" as AchievementService
+  component "Comparison Service" as ComparisonService
+  component "In-memory cache\n(short-lived)" as Cache
+  component "Backend Unit Tests" as BackendTests
 }
 
 cloud "Steam Web API" as Steam
-database "Persistent database\n(out of scope)" as Database
+cloud "Steam Store API" as Store
 
-User --> Browser
-Browser --> Frontend : HTTPS / page requests
-Frontend --> Routes : /api/search\n/api/profile/:steamid
-Routes --> Service : validate and delegate
-Service --> Steam : fetch profile and game data
-Service --> Cache : short-lived response reuse
-Cache ..> Service : optional cache hit
-Service --> Routes : JSON profile/stats
-Routes --> Frontend : JSON response
+package "CI" {
+  component "GitHub Actions" as Actions
+  component "Frontend build\n(Node 20)" as FrontendBuild
+  component "Backend startup\nand /health check\n(Node 20)" as BackendCheck
+}
 
-Search --> Dashboard : navigate to profile
-Dashboard --> Summary : generate stats card
-Dashboard --> Quiz : launch quiz\n(planned)
-Quiz ..> Service : future quiz data
+User --> Frontend
+Search --> Rewrite : /api/search
+Search --> Quiz : Start Wrapped link
+Quiz --> QuestionGenerator : build shuffled questions
+Dashboard --> Games : browse and select games
+Dashboard --> Achievements : achievements tab
+Dashboard --> Compare : compare link
+Dashboard --> Rewrite : /api/profile/:steamid
+Dashboard --> Rewrite : /api/achievements/:steamid
+Games --> Rewrite : /api/achievements/:steamid/:appid
+Compare --> Rewrite : /api/compare
+Quiz --> Rewrite : profile and achievement data
+Dashboard --> Summary : display stats and achievements
+Summary --> ImageExporter : render card to PNG
+FrontendTests ..> Frontend : exercise UI and quiz behavior
+Rewrite --> Routes : proxy API requests
+Api --> Routes : mounts /api router
+Routes --> SteamService : profile and game stats
+Routes --> AchievementService : achievement overview/details
+Routes --> ComparisonService : compare profiles/libraries
+AchievementService --> SteamService : retrieve owned games
+ComparisonService --> SteamService : retrieve profiles/libraries
+SteamService --> Steam : profile and games
+AchievementService --> Steam : player achievements,\nschemas and global percentages
+SteamService --> Store : most-recent game genre
+SteamService --> Cache : cache Steam responses
+AchievementService --> Cache : cache player/schema data
+BackendTests ..> Routes : test route behavior
+BackendTests ..> SteamService : test Steam data handling
+BackendTests ..> AchievementService : test achievement logic
+BackendTests ..> ComparisonService : test comparison logic
 
-Database ..> Service : future persistence\n(not implemented)
+Actions --> FrontendBuild
+Actions --> BackendCheck
 
 note right of Cache
-Caching is deliberately small and
-in-memory. It reduces duplicate
-Steam calls without adding an
-operational data store.
+TTL cache is in process memory;
+no persistent database or
+historical data aggregation.
 end note
 
-note right of Database
-No database is required for the
-current product scope. The app
-retrieves public Steam data on
-demand and does not aggregate
-large historical datasets.
+note bottom of Quiz
+Questions are generated in the
+frontend from fetched profile,
+game, and optional achievement data.
 end note
 
 @enduml

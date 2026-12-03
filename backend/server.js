@@ -38,5 +38,11 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 // Railway sets PORT automatically. Locally we use 3001 so it doesn't clash
 // with the Next.js frontend, which runs on 3000.
-const PORT = process.env.PORT || 3001;
-app.listen(PORT, () => console.log(`Server listening on port ${PORT}`));
+// Only listen when run directly (`node server.js`), so tests can
+// `require('./server')` and start the app on a random port.
+if (require.main === module) {
+  const PORT = process.env.PORT || 3001;
+  app.listen(PORT, () => console.log(`Server listening on port ${PORT}`));
+}
+
+module.exports = app;
